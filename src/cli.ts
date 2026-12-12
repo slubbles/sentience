@@ -27,6 +27,7 @@ usage:
   sentience log                  append NDJSON/plain lines from stdin to the log
   sentience curate               label unlabelled entries (Snap, rule fallback)
   sentience rehearse [--live]    seeded 30-minute rehearsal; --live spends one Savant call
+  sentience demo [--seed]        two-minute demo script + recording preflight; --seed plants the demo session
   sentience init                 print how to plug it into Hermes and OpenCode
   sentience doctor               check the key, the log and the API
 
@@ -165,6 +166,41 @@ async function main(): Promise<void> {
     }
     console.log(report.ok ? "REHEARSAL PASS" : "REHEARSAL FAIL")
     if (!report.ok) process.exitCode = 1
+    return
+  }
+  if (cmd === "demo") {
+    // Milestones 14-15 prep: print the timed script and check everything a
+    // recording needs BEFORE the camera rolls. --seed plants the rehearsal
+    // log in the demo session so the memory beat answers for real.
+    const { checkDemoReadiness, formatDemoScript, seedDemoSession, DEMO_QUESTION } = await import("./core/demo.js")
+    const { loadSettings, settingsPath } = await import("./hands/permissions.js")
+    const sessionId = process.env.SENTIENCE_SESSION ?? "demo"
+    const logFor = () => SessionLog.open(defaultRoot(), sessionId)
+    if (args.includes("--seed")) {
+      const log = await logFor()
+      try {
+        const seed = await seedDemoSession(log)
+        console.log(`demo session seeded: ${log.path()} (${seed.entries} entries, ${seed.spanMinutes} minutes, decision ${seed.decisionId})`)
+      } catch (err) {
+        console.log(`demo session not seeded: ${(err as Error).message} (delete ~/.sentience/sessions/${sessionId} to re-seed)`)
+      }
+    }
+    console.log(formatDemoScript())
+    const settings = await loadSettings()
+    const readiness = checkDemoReadiness({
+      apiKey: process.env.SUBQ_API_KEY,
+      settings,
+      settingsPath: settingsPath(),
+      sessionEntries: (await logFor()).all().length,
+    })
+    for (const issue of readiness.issues) console.log(`BLOCKER: ${issue}`)
+    for (const warning of readiness.warnings) console.log(`warn: ${warning}`)
+    console.log(
+      readiness.ok
+        ? `ready to record. memory beat: SENTIENCE_SESSION=${sessionId} node dist/cli.js ask "${DEMO_QUESTION}" (or the MCP server with session "${sessionId}")`
+        : "not ready to record - fix the BLOCKER lines above",
+    )
+    if (!readiness.ok) process.exitCode = 1
     return
   }
   if (cmd === "ask") {

@@ -50,7 +50,10 @@ You can run the memory half of that demo yourself, offline or against the live A
 ```bash
 node dist/cli.js rehearse          # seeded 30-minute log, decision at minute 2, checked locally - no API spend
 node dist/cli.js rehearse --live   # same, plus one real Savant call graded on its citation
+node dist/cli.js demo --seed       # plant that session for recording; prints the timed script + preflight
 ```
+
+The record-ready runbook is in [`docs/demo-script.md`](docs/demo-script.md).
 
 ## Run it
 
