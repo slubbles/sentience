@@ -1,5 +1,4 @@
 import { mkdir } from "node:fs/promises"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import { chromium, type BrowserContext, type Page } from "playwright-core"
 import { requirePermission, settingsDir } from "./permissions.js"
@@ -93,5 +92,5 @@ export class BrowserHands {
 }
 
 export function defaultProfileDir(): string {
-  return join(process.env.SENTIENCE_HOME ?? join(homedir(), ".sentience"), "chrome-profile")
+  return join(settingsDir(), "chrome-profile")
 }

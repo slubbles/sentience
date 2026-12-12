@@ -8,9 +8,10 @@ import { recall } from "./recall.js"
 import { BrowserHands } from "../hands/browser.js"
 import { DesktopHands } from "../hands/desktop.js"
 
-/** Where session logs live. Never inside the public repo. */
+/** Where session logs live. Never inside the public repo. An empty env var
+ * (common from agent harnesses) means unset, not the repo directory. */
 export function defaultRoot(): string {
-  return process.env.SENTIENCE_HOME ?? join(homedir(), ".sentience")
+  return process.env.SENTIENCE_HOME?.trim() || join(homedir(), ".sentience")
 }
 
 export interface ServeOptions {
@@ -23,7 +24,7 @@ export interface ServeOptions {
  * It writes nothing but the session log; the log is the memory.
  */
 export async function serve(opts: ServeOptions = {}): Promise<void> {
-  const sessionId = opts.sessionId ?? process.env.SENTIENCE_SESSION ?? "default"
+  const sessionId = opts.sessionId?.trim() || process.env.SENTIENCE_SESSION?.trim() || "default"
   const log = await SessionLog.open(opts.root ?? defaultRoot(), sessionId)
 
   const server = new McpServer({ name: "sentience", version: "0.0.1" })

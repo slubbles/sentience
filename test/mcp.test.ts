@@ -1,10 +1,13 @@
 import assert from "node:assert/strict"
 import { mkdtemp, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { tmpdir, homedir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
+import { defaultRoot } from "../src/core/mcp.js"
+import { settingsDir } from "../src/hands/permissions.js"
+import { defaultProfileDir } from "../src/hands/browser.js"
 
 /**
  * Wire-level smoke for the memory core: a real MCP client over stdio drives
@@ -73,4 +76,20 @@ test("log_turn writes, search_log finds, expand reads back verbatim", async () =
     assert.match(info, /session: mcp-test/)
     assert.match(info, /entries: 1/)
   })
+})
+
+test("empty SENTIENCE_HOME means ~/.sentience everywhere, not cwd", () => {
+  const prev = process.env.SENTIENCE_HOME
+  try {
+    for (const blank of ["", "   "]) {
+      process.env.SENTIENCE_HOME = blank
+      const home = join(homedir(), ".sentience")
+      assert.equal(defaultRoot(), home)
+      assert.equal(settingsDir(), home)
+      assert.equal(defaultProfileDir(), join(home, "chrome-profile"))
+    }
+  } finally {
+    if (prev === undefined) delete process.env.SENTIENCE_HOME
+    else process.env.SENTIENCE_HOME = prev
+  }
 })

@@ -6,6 +6,11 @@ import { SessionLog, type AppendInput } from "./core/log.js"
 import { defaultRoot, serve } from "./core/mcp.js"
 import { recall } from "./core/recall.js"
 
+/** Empty SENTIENCE_SESSION means unset (agent harnesses often export it blank). */
+function sessionId(fallback: string): string {
+  return process.env.SENTIENCE_SESSION?.trim() || fallback
+}
+
 function loadEnv(): void {
   const loader = (process as NodeJS.Process & { loadEnvFile?: (path?: string) => void }).loadEnvFile
   if (typeof loader !== "function") return
@@ -59,7 +64,7 @@ async function doctor(): Promise<void> {
   const key = process.env.SUBQ_API_KEY
   console.log(`SUBQ_API_KEY: ${key ? `set (len ${key.length})` : "MISSING"}`)
   console.log(`SENTIENCE_HOME: ${defaultRoot()}`)
-  const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+  const log = await SessionLog.open(defaultRoot(), sessionId("default"))
   const stats = log.stats()
   console.log(`session log: ${log.path()}`)
   console.log(`entries: ${stats.entries}  chars: ${stats.chars}  ~tokens: ${stats.tokensEst}`)
@@ -94,14 +99,14 @@ async function main(): Promise<void> {
   if (cmd === "note") {
     const text = args.join(" ").trim()
     if (!text) throw new Error("usage: sentience note <text>")
-    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    const log = await SessionLog.open(defaultRoot(), sessionId("default"))
     const entry = await log.append({ kind: "note", source: "cli", text })
     console.log(`noted ${entry.id}`)
     return
   }
   if (cmd === "log") {
     // NDJSON on stdin: {"kind","source","text","refs"} or a plain line (a note).
-    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    const log = await SessionLog.open(defaultRoot(), sessionId("default"))
     let buffer = ""
     let count = 0
     const write = async (line: string) => {
@@ -135,7 +140,7 @@ async function main(): Promise<void> {
   if (cmd === "curate") {
     // Lazy import: the curator (and its model client) only loads when used.
     const { curate } = await import("./core/curator.js")
-    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    const log = await SessionLog.open(defaultRoot(), sessionId("default"))
     let done = 0
     for (const entry of log.all()) {
       if (entry.label) continue
@@ -174,8 +179,8 @@ async function main(): Promise<void> {
     // log in the demo session so the memory beat answers for real.
     const { checkDemoReadiness, formatDemoScript, seedDemoSession, DEMO_QUESTION } = await import("./core/demo.js")
     const { loadSettings, settingsPath } = await import("./hands/permissions.js")
-    const sessionId = process.env.SENTIENCE_SESSION ?? "demo"
-    const logFor = () => SessionLog.open(defaultRoot(), sessionId)
+    const sessionIdValue = sessionId("demo")
+    const logFor = () => SessionLog.open(defaultRoot(), sessionIdValue)
     if (args.includes("--seed")) {
       const log = await logFor()
       try {
@@ -197,7 +202,7 @@ async function main(): Promise<void> {
     for (const warning of readiness.warnings) console.log(`warn: ${warning}`)
     console.log(
       readiness.ok
-        ? `ready to record. memory beat: SENTIENCE_SESSION=${sessionId} node dist/cli.js ask "${DEMO_QUESTION}" (or the MCP server with session "${sessionId}")`
+        ? `ready to record. memory beat: SENTIENCE_SESSION=${sessionIdValue} node dist/cli.js ask "${DEMO_QUESTION}" (or the MCP server with session "${sessionIdValue}")`
         : "not ready to record - fix the BLOCKER lines above",
     )
     if (!readiness.ok) process.exitCode = 1
@@ -206,7 +211,7 @@ async function main(): Promise<void> {
   if (cmd === "ask") {
     const question = args.join(" ").trim()
     if (!question) throw new Error("usage: sentience ask <question>")
-    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    const log = await SessionLog.open(defaultRoot(), sessionId("default"))
     const result = await recall(log, question)
     console.log(result.answer)
     console.log(`\n[${result.promptTokens} prompt tokens | ${log.all().length} log entries | ${result.model}]`)

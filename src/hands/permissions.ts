@@ -12,7 +12,8 @@ export interface Settings {
 const DEFAULTS: Settings = { browserControl: "ask", desktopControl: "ask" }
 
 export function settingsDir(): string {
-  return process.env.SENTIENCE_HOME ?? join(homedir(), ".sentience")
+  // An empty env var (common from agent harnesses) means unset, not cwd.
+  return process.env.SENTIENCE_HOME?.trim() || join(homedir(), ".sentience")
 }
 
 export function settingsPath(): string {
