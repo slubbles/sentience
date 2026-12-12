@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+import { mkdir } from "node:fs/promises"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { SessionLog, type AppendInput } from "./core/log.js"
+import { defaultRoot, serve } from "./core/mcp.js"
+import { recall } from "./core/recall.js"
+
+function loadEnv(): void {
+  const loader = (process as NodeJS.Process & { loadEnvFile?: (path?: string) => void }).loadEnvFile
+  if (typeof loader !== "function") return
+  for (const file of [".env", join(homedir(), ".sentience", ".env")]) {
+    try {
+      loader(file)
+    } catch {
+      // missing file: the real environment is enough
+    }
+  }
+}
+
+const HELP = `sentience - voice, eyes and hands for any coding agent, with a memory that never forgets
+
+usage:
+  sentience mcp [session-id]     run the MCP server (what agents connect to)
+  sentience ask <question>       ask this session's memory, one shot
+  sentience init                 print how to plug it into Hermes and OpenCode
+  sentience doctor               check the key, the log and the API
+
+env:
+  SUBQ_API_KEY        required for recall (Savant)
+  SENTIENCE_HOME      where session logs live (default ~/.sentience)
+  SENTIENCE_SESSION   session id (default "default")
+`
+
+async function init(): Promise<void> {
+  const root = defaultRoot()
+  await mkdir(root, { recursive: true })
+  console.log(`logs will live in ${root}\n`)
+  console.log("Hermes:")
+  console.log("  hermes mcp add sentience -- npx -y sentience mcp\n")
+  console.log("OpenCode (~/.config/opencode/opencode.jsonc):")
+  console.log(`  "mcp": {
+    "sentience": {
+      "type": "local",
+      "command": ["npx", "-y", "sentience", "mcp"],
+      "enabled": true
+    }
+  }`)
+}
+
+async function doctor(): Promise<void> {
+  const key = process.env.SUBQ_API_KEY
+  console.log(`SUBQ_API_KEY: ${key ? `set (len ${key.length})` : "MISSING"}`)
+  console.log(`SENTIENCE_HOME: ${defaultRoot()}`)
+  const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+  const stats = log.stats()
+  console.log(`session log: ${log.path()}`)
+  console.log(`entries: ${stats.entries}  chars: ${stats.chars}  ~tokens: ${stats.tokensEst}`)
+  if (!key) return
+  try {
+    const res = await fetch("https://api.subq.ai/v1/models", { headers: { authorization: `Bearer ${key}` } })
+    console.log(`SubQ API: ${res.ok ? "reachable" : `HTTP ${res.status}`}`)
+  } catch (err) {
+    console.log(`SubQ API: unreachable (${(err as Error).message})`)
+  }
+}
+
+async function main(): Promise<void> {
+  loadEnv()
+  const [cmd, ...args] = process.argv.slice(2)
+  if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
+    console.log(HELP)
+    return
+  }
+  if (cmd === "mcp") {
+    await serve({ sessionId: args[0] })
+    return
+  }
+  if (cmd === "init") {
+    await init()
+    return
+  }
+  if (cmd === "doctor") {
+    await doctor()
+    return
+  }
+  if (cmd === "note") {
+    const text = args.join(" ").trim()
+    if (!text) throw new Error("usage: sentience note <text>")
+    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    const entry = await log.append({ kind: "note", source: "cli", text })
+    console.log(`noted ${entry.id}`)
+    return
+  }
+  if (cmd === "log") {
+    // NDJSON on stdin: {"kind","source","text","refs"} or a plain line (a note).
+    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    let buffer = ""
+    let count = 0
+    const write = async (line: string) => {
+      let input: AppendInput = { kind: "note", source: "stdin", text: line }
+      try {
+        const parsed = JSON.parse(line) as Partial<AppendInput>
+        if (typeof parsed.text === "string") {
+          input = { kind: parsed.kind ?? "note", source: parsed.source ?? "stdin", text: parsed.text, refs: parsed.refs }
+        }
+      } catch {
+        // plain text line
+      }
+      await log.append(input)
+      count += 1
+    }
+    process.stdin.setEncoding("utf8")
+    for await (const chunk of process.stdin) {
+      buffer += chunk as string
+      let at = buffer.indexOf("\n")
+      while (at >= 0) {
+        const line = buffer.slice(0, at).trim()
+        buffer = buffer.slice(at + 1)
+        if (line) await write(line)
+        at = buffer.indexOf("\n")
+      }
+    }
+    if (buffer.trim()) await write(buffer.trim())
+    console.log(`logged ${count}`)
+    return
+  }
+  if (cmd === "ask") {
+    const question = args.join(" ").trim()
+    if (!question) throw new Error("usage: sentience ask <question>")
+    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    const result = await recall(log, question)
+    console.log(result.answer)
+    console.log(`\n[${result.promptTokens} prompt tokens | ${log.all().length} log entries | ${result.model}]`)
+    return
+  }
+  throw new Error(`unknown command: ${cmd} (try sentience help)`)
+}
+
+main().catch((err: Error) => {
+  console.error(err.message)
+  process.exit(1)
+})
