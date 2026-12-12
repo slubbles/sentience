@@ -1,0 +1,240 @@
+{
+ "kind": "real",
+ "passed": 58,
+ "failed": 0,
+ "skipped": 0,
+ "rows": [
+  {
+   "name": "[session] session.update (ptt): voice, instructions, null turn_detection, rates, transcription, resumption, 31 tools without strict",
+   "status": "PASS"
+  },
+  {
+   "name": "[session] session.update (vad): server_vad; custom voice and 24 kHz input rate are honoured",
+   "status": "PASS"
+  },
+  {
+   "name": "[session] connects to wss://api.x.ai/v1/realtime?model=grok-voice-latest with the xai-client-secret subprotocol; token never in the URL",
+   "status": "PASS"
+  },
+  {
+   "name": "[session] model option and resumeConversationId end up in the URL",
+   "status": "PASS"
+  },
+  {
+   "name": "[session] phase: connecting first, live only after session.updated, never on socket open alone",
+   "status": "PASS"
+  },
+  {
+   "name": "[session] the handle has no endTurn (state.ts runs the Gemini quiet-backstop whenever `endTurn` exists) and the documented methods exist",
+   "status": "PASS"
+  },
+  {
+   "name": "[session] conversationId() reports the id from conversation.created",
+   "status": "PASS"
+  },
+  {
+   "name": "[ptt] press -> append(s) -> release -> commit then response.create; every fed byte arrives in order",
+   "status": "PASS"
+  },
+  {
+   "name": "[ptt] audio is batched (about 100 ms per append, never over ~200 ms) and sent as base64 of the raw PCM",
+   "status": "PASS"
+  },
+  {
+   "name": "[ptt] nothing is appended while the key is not held, before or after a turn",
+   "status": "PASS"
+  },
+  {
+   "name": "[ptt] a short hold (< 100 ms of audio) sends no commit and no response.create, and clears the buffer",
+   "status": "PASS"
+  },
+  {
+   "name": "[ptt] pttRelease without a press is a no-op",
+   "status": "PASS"
+  },
+  {
+   "name": "[ptt] a press while a response is active does not start the next turn's response until released (no response.create on press)",
+   "status": "PASS"
+  },
+  {
+   "name": "[output] response.output_audio.delta chunks go to onAudio untouched and in order; activity speaking then quiet on response.done",
+   "status": "PASS"
+  },
+  {
+   "name": "[output] assistant transcript: deltas accumulate (final:false), .done is final:true with the full text",
+   "status": "PASS"
+  },
+  {
+   "name": "[output] user transcript: ...transcription.updated is cumulative (final:false), ...completed is final:true",
+   "status": "PASS"
+  },
+  {
+   "name": "[output] replyId() changes when a new response starts speaking, not on every chunk",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] blocking tool: onTool gets {id,name,parameters}; no output and no response.create until it returns; then output (JSON string) and exactly one response.create after response.done",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] blocking tool: while it runs the engine says nothing (no audio, force_message, note or response.create); an announce() waits for it",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] tool finishing BEFORE response.done: output is sent, response.create waits for response.done",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] two parallel calls in one response: both outputs first, then ONE response.create",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] a repeated call_id runs the tool once and answers once",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] per-tool timeout: a hung tool is answered with the 'took too long' text at its own limit, not before",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] timeouts are per tool: a 1 s tool times out while a 3 s tool is still waiting",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] timeouts are clamped to 1 s..180 s (a 50 ms setting does not time out in 50 ms)",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] a tool that throws is answered with 'The tool failed. Tell the user it did not work.' and the turn continues",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] bad JSON in the call arguments still gets an answer (tool failed or empty args), never a hang",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] background tool ask_opencode: immediate {status:'started'} ack; real result delivered later as an [App note] + response.create, only when idle",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] background tool result is held while the caller is holding push-to-talk",
+   "status": "PASS"
+  },
+  {
+   "name": "[tools] SILENT tools (remember, forget, stay_silent) never trigger a spoken response",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] pressing PTT while Grok speaks: response.cancel, playback-stop signal (activity user), buffer clear, and stale audio never reaches onAudio",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] press while a response is active but silent (thinking) also cancels it",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] press while idle does NOT send response.cancel",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] bargeIn(): true while a response plays (sends response.cancel once), false when there is nothing to cancel",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] a tool call that arrives from a response the caller just cancelled is still answered (the conversation must not keep an unanswered call)",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] a blocking tool that finishes while the caller holds push-to-talk must not make Grok speak mid-turn: one response.create, after release",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] server_vad: speech_started during a reply -> activity user + response.cancel, later deltas dropped; speech_stopped -> thinking",
+   "status": "PASS"
+  },
+  {
+   "name": "[barge-in] server_vad: speech_started while idle -> activity user, NO response.cancel",
+   "status": "PASS"
+  },
+  {
+   "name": "[vad] server_vad: mic frames stream continuously (batched), engine never sends commit or response.create itself; mute() stops them",
+   "status": "PASS"
+  },
+  {
+   "name": "[say] say(text): a user input_text message, then response.create",
+   "status": "PASS"
+  },
+  {
+   "name": "[say] note(): context only (no response.create); held while a response runs, sent after it ends",
+   "status": "PASS"
+  },
+  {
+   "name": "[say] announce(): verbatim force_message, no response.create; held while Grok is speaking, sent when it ends",
+   "status": "PASS"
+  },
+  {
+   "name": "[say] announce() is held while the caller holds push-to-talk",
+   "status": "PASS"
+  },
+  {
+   "name": "[greeting] greeting is spoken once as force_message (no response.create) on the first live session",
+   "status": "PASS"
+  },
+  {
+   "name": "[greeting] no greeting when resuming a conversation",
+   "status": "PASS"
+  },
+  {
+   "name": "[rejoin] after a drop: reconnecting, new socket with &conversation_id=<id>, a FRESH token, session.update again, recap as context (no reply), no second greeting",
+   "status": "PASS"
+  },
+  {
+   "name": "[rejoin] end() stops everything: socket closed, phase idle, no redial",
+   "status": "PASS"
+  },
+  {
+   "name": "[rejoin] a drop after end() does not redial",
+   "status": "PASS"
+  },
+  {
+   "name": "[failure] auth close (1008) -> failure grok_auth, phase failed, NO rejoin",
+   "status": "PASS"
+  },
+  {
+   "name": "[failure] a close whose reason says unauthorized / invalid key is an auth failure too",
+   "status": "PASS"
+  },
+  {
+   "name": "[failure] a close before the first live session -> failure grok_connect",
+   "status": "PASS"
+  },
+  {
+   "name": "[failure] a server `error` event is logged and does not end the call",
+   "status": "PASS"
+  },
+  {
+   "name": "[failure] key absent: an empty token fails fast with a clear message and opens no socket",
+   "status": "PASS"
+  },
+  {
+   "name": "[secrets] log lines follow the scorecard wording ('[phonic-voice] grok ...')",
+   "status": "PASS"
+  },
+  {
+   "name": "[secrets] no token or key in any log line, event, frame or URL across the whole run",
+   "status": "PASS"
+  },
+  {
+   "name": "[secrets] static: grok.ts never passes a token, key or secret identifier to a log call",
+   "status": "PASS"
+  },
+  {
+   "name": "[secrets] server half: src/index.ts has the clear 'No xAI API key is set' error, never logs the key, never returns it over RPC",
+   "status": "PASS"
+  },
+  {
+   "name": "[secrets] harness with no key: exits non-zero with the 'No xAI API key is set' message and never goes to the network",
+   "status": "PASS"
+  }
+ ]
+}
