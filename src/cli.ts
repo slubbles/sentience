@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir } from "node:fs/promises"
+import { mkdir, mkdtemp } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { SessionLog, type AppendInput } from "./core/log.js"
@@ -23,6 +23,10 @@ const HELP = `sentience - voice, eyes and hands for any coding agent, with a mem
 usage:
   sentience mcp [session-id]     run the MCP server (what agents connect to)
   sentience ask <question>       ask this session's memory, one shot
+  sentience note <text>          write one entry to the session log
+  sentience log                  append NDJSON/plain lines from stdin to the log
+  sentience curate               label unlabelled entries (Snap, rule fallback)
+  sentience rehearse [--live]    seeded 30-minute rehearsal; --live spends one Savant call
   sentience init                 print how to plug it into Hermes and OpenCode
   sentience doctor               check the key, the log and the API
 
@@ -139,6 +143,28 @@ async function main(): Promise<void> {
       done += 1
     }
     console.log(`curated ${done}`)
+    return
+  }
+  if (cmd === "rehearse") {
+    // Milestone 14 mechanics: seed a fresh 30-minute session outside the
+    // real log, then ask about its minute-2 decision. Offline proves the
+    // rendering; --live spends exactly one Savant call grading the citation.
+    const { runRehearsal } = await import("./core/rehearsal.js")
+    await mkdir(defaultRoot(), { recursive: true })
+    const root = await mkdtemp(join(defaultRoot(), "rehearsal-"))
+    const log = await SessionLog.open(root, "rehearsal")
+    const report = await runRehearsal(log, { live: args.includes("--live") })
+    console.log(`rehearsal log: ${log.path()} (${report.entries} entries, ${report.spanMinutes} minutes)`)
+    console.log(`minute-2 decision: ${report.decisionId} in-full=${report.decisionRenderedInFull} verbatim=${report.decisionVerbatim}`)
+    console.log(`question: ${report.question}`)
+    if (report.live) {
+      console.log(`\n${report.answer}`)
+      console.log(`\n[${report.promptTokens} prompt tokens | citation ${report.citationFound ? "found" : "MISSING"} | limit ${report.answerMentionsLimit ? "found" : "MISSING"} | ${report.renderedTokens} rendered tokens est.]`)
+    } else {
+      console.log("offline: no API call made (add --live for one Savant recall)")
+    }
+    console.log(report.ok ? "REHEARSAL PASS" : "REHEARSAL FAIL")
+    if (!report.ok) process.exitCode = 1
     return
   }
   if (cmd === "ask") {
