@@ -1,0 +1,12 @@
+# local state, logs and agent scratch - never committed
+.sentience/
+.hermes/
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.log
+*.png
+!docs/**/*.png
