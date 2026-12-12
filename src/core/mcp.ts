@@ -6,6 +6,7 @@ import { z } from "zod"
 import { SessionLog } from "./log.js"
 import { recall } from "./recall.js"
 import { BrowserHands } from "../hands/browser.js"
+import { DesktopHands } from "../hands/desktop.js"
 
 /** Where session logs live. Never inside the public repo. */
 export function defaultRoot(): string {
@@ -175,6 +176,79 @@ export async function serve(opts: ServeOptions = {}): Promise<void> {
     },
     async () => ({
       content: [{ type: "image", data: (await hands.screenshot()).toString("base64"), mimeType: "image/png" }],
+    }),
+  )
+
+  const desktop = new DesktopHands()
+
+  server.registerTool(
+    "desktop_click",
+    {
+      title: "Click on the desktop",
+      description: "Click at screen coordinates in the focused app (Windows). Prefer the browser tools inside Chrome.",
+      inputSchema: {
+        x: z.number().int().nonnegative().max(32767),
+        y: z.number().int().nonnegative().max(32767),
+        button: z.enum(["left", "right", "middle"]).optional(),
+        double: z.boolean().optional(),
+      },
+    },
+    async ({ x, y, button, double }) => ({ content: [{ type: "text", text: await desktop.click(x, y, { button, double }) }] }),
+  )
+
+  server.registerTool(
+    "desktop_scroll",
+    {
+      title: "Scroll on the desktop",
+      description: "Scroll at screen coordinates (Windows); positive notches scroll down.",
+      inputSchema: {
+        x: z.number().int().nonnegative().max(32767),
+        y: z.number().int().nonnegative().max(32767),
+        notches: z.number().int().min(-100).max(100),
+      },
+    },
+    async ({ x, y, notches }) => ({ content: [{ type: "text", text: await desktop.scroll(x, y, notches) }] }),
+  )
+
+  server.registerTool(
+    "desktop_type",
+    {
+      title: "Type on the desktop",
+      description: "Type text into whatever app has focus (Windows), via clipboard paste.",
+      inputSchema: { text: z.string() },
+    },
+    async ({ text }) => ({ content: [{ type: "text", text: await desktop.type(text) }] }),
+  )
+
+  server.registerTool(
+    "desktop_press_key",
+    {
+      title: "Press a key on the desktop",
+      description: "Press a key or chord in the focused app (Windows), e.g. Enter, F5, ctrl+a.",
+      inputSchema: { key: z.string() },
+    },
+    async ({ key }) => ({ content: [{ type: "text", text: await desktop.press(key) }] }),
+  )
+
+  server.registerTool(
+    "desktop_focus_window",
+    {
+      title: "Focus a window",
+      description: "Bring the first window whose title contains the text to the front (Windows).",
+      inputSchema: { title: z.string() },
+    },
+    async ({ title }) => ({ content: [{ type: "text", text: await desktop.focusWindow(title) }] }),
+  )
+
+  server.registerTool(
+    "desktop_screenshot",
+    {
+      title: "Screenshot the desktop",
+      description: "Screenshot the whole Windows desktop (all monitors).",
+      inputSchema: {},
+    },
+    async () => ({
+      content: [{ type: "image", data: (await desktop.screenshot()).toString("base64"), mimeType: "image/png" }],
     }),
   )
 
