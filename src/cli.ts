@@ -125,6 +125,20 @@ async function main(): Promise<void> {
     console.log(`logged ${count}`)
     return
   }
+  if (cmd === "curate") {
+    // Lazy import: the curator (and its model client) only loads when used.
+    const { curate } = await import("./core/curator.js")
+    const log = await SessionLog.open(defaultRoot(), process.env.SENTIENCE_SESSION ?? "default")
+    let done = 0
+    for (const entry of log.all()) {
+      if (entry.label) continue
+      const decision = await curate(entry)
+      await log.label({ id: entry.id, label: decision.label, summary: decision.summary, render: decision.render })
+      done += 1
+    }
+    console.log(`curated ${done}`)
+    return
+  }
   if (cmd === "ask") {
     const question = args.join(" ").trim()
     if (!question) throw new Error("usage: sentience ask <question>")
