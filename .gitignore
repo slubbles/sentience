@@ -1,5 +1,6 @@
 # local state, logs and agent scratch - never committed
 .sentience/
+/sessions/
 .hermes/
 node_modules/
 dist/
