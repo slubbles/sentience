@@ -182,7 +182,7 @@ async function main(): Promise<void> {
         const seed = await seedDemoSession(log)
         console.log(`demo session seeded: ${log.path()} (${seed.entries} entries, ${seed.spanMinutes} minutes, decision ${seed.decisionId})`)
       } catch (err) {
-        console.log(`demo session not seeded: ${(err as Error).message} (delete ~/.sentience/sessions/${sessionId} to re-seed)`)
+        console.log(`demo session not seeded: ${(err as Error).message} (delete ${log.dir} to re-seed)`)
       }
     }
     console.log(formatDemoScript())

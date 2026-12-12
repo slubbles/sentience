@@ -17,7 +17,8 @@ node dist/cli.js rehearse      # offline: minute-2 decision survives in the rend
 - `SUBQ_API_KEY` set (in `~/.sentience/.env` or the server's environment).
 - `"browserControl": "always"` in `~/.sentience/settings.json` - the
   YouTube beat cannot ask permission mid-voice-turn.
-- Re-seed between takes: delete `~/.sentience/sessions/demo`, then re-run.
+- Re-seed between takes: delete the demo session folder printed by
+  `demo --seed` (default `~/.sentience/sessions/demo`), then re-run.
 
 ## The two minutes (`sentience demo` prints the same script)
 
