@@ -16,4 +16,5 @@ Notes before posting:
 - Replace `[DEMO VIDEO LINK]` with the recorded demo (milestone 15).
 - Keep the repo public until winners are announced (week of Dec 21).
 - After posting, put the post link in the entry form (milestone 18) and
-  freeze features (milestone 19).
+  freeze features (milestone 19). Full sequence:
+  [`submission-checklist.md`](submission-checklist.md).

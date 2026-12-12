@@ -149,6 +149,8 @@ and on the MCP and Playwright SDKs.
 
 Contest build on the Dec 15 deadline. Windows first: the memory core and the
 browser hands are cross-platform; only the desktop hands are Windows-only.
+Submission steps (demo, X post, entry form, freeze) are sequenced in
+[`docs/submission-checklist.md`](docs/submission-checklist.md).
 
 ## License
 
