@@ -37,13 +37,15 @@ async function init(): Promise<void> {
   await mkdir(root, { recursive: true })
   console.log(`logs will live in ${root}\n`)
   console.log("Hermes:")
-  console.log("  hermes mcp add sentience -- npx -y sentience mcp\n")
-  console.log("OpenCode (~/.config/opencode/opencode.jsonc):")
+  console.log("  hermes mcp add sentience -- node <this-repo>/dist/cli.js mcp\n")
+  console.log("OpenCode v2 (~/.config/opencode/opencode.jsonc):")
   console.log(`  "mcp": {
-    "sentience": {
-      "type": "local",
-      "command": ["npx", "-y", "sentience", "mcp"],
-      "enabled": true
+    "servers": {
+      "sentience": {
+        "type": "local",
+        "command": ["node", "<this-repo>/dist/cli.js", "mcp"],
+        "cwd": "<this-repo>"
+      }
     }
   }`)
 }

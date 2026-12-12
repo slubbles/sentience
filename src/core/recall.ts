@@ -30,6 +30,7 @@ const SYSTEM_PROMPT = [
  */
 export async function recall(log: SessionLog, question: string, opts: RecallOptions = {}): Promise<RecallResult> {
   const { render, ...savantOpts } = opts
+  await log.refresh()
   const rendered = renderLog(log.all(), render)
 
   const reply = await complete(

@@ -57,6 +57,7 @@ export async function serve(opts: ServeOptions = {}): Promise<void> {
       inputSchema: { query: z.string(), limit: z.number().int().positive().max(50).optional() },
     },
     async ({ query, limit }) => {
+      await log.refresh()
       const needle = query.toLowerCase()
       const hits = log
         .all()
@@ -80,6 +81,7 @@ export async function serve(opts: ServeOptions = {}): Promise<void> {
       inputSchema: { id: z.string() },
     },
     async ({ id }) => {
+      await log.refresh()
       const entry = log.get(id)
       if (!entry) return { content: [{ type: "text", text: `No entry ${id}.` }], isError: true }
       return { content: [{ type: "text", text: entry.text }] }
@@ -94,6 +96,7 @@ export async function serve(opts: ServeOptions = {}): Promise<void> {
       inputSchema: {},
     },
     async () => {
+      await log.refresh()
       const stats = log.stats()
       return {
         content: [

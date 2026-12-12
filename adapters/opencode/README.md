@@ -55,6 +55,32 @@ plugin reads it. The window gets short-lived session tokens.
 6. Mute, end, start again.
 7. Pull the network: reconnect once, then a plain error.
 
+## Sentience memory core (MCP)
+
+This plugin is the OpenCode voice front door; the memory core is the repo's
+MCP server (`src/core/mcp.ts`), shared with Hermes. Wire it in
+`~/.config/opencode/opencode.jsonc` (OpenCode v2 shape - server names live
+under `mcp.servers`; there is no `enabled` field, use `disabled`):
+
+```jsonc
+"mcp": {
+  "servers": {
+    "sentience": {
+      "type": "local",
+      "command": ["node", "C:/path/to/sentience/dist/cli.js", "mcp"],
+      "cwd": "C:/path/to/sentience"
+    }
+  }
+}
+```
+
+Build the core first (`npm run build` at the repo root). `SUBQ_API_KEY`
+reaches the server via `~/.sentience/.env`. Verify by asking OpenCode to
+call the `recall` tool: a working setup answers from `~/.sentience` session
+logs with `[entry-id]` citations. The live plugin install at
+`~/.config/opencode/plugins/phonic-voice` is never modified - this repo copy
+is the one that changes.
+
 ## Rules
 
 - No OpenAI, no xAI.

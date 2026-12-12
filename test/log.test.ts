@@ -52,3 +52,25 @@ test("blobs are written under the session folder", async () => {
     assert.match(name, /^blobs\/000001\.png$/)
   })
 })
+
+test("a long-lived instance sees entries another writer appended, and ids do not collide", async () => {
+  await withRoot(async (root) => {
+    // Two open instances stand in for two processes sharing one log file:
+    // Hermes' pooled MCP server and OpenCode's, or server + CLI.
+    const pooled = await SessionLog.open(root, "shared")
+    const other = await SessionLog.open(root, "shared")
+
+    await other.append({ kind: "note", source: "cli", text: "written elsewhere" })
+    assert.equal(pooled.all().length, 0, "cache is stale until refreshed")
+
+    await pooled.refresh()
+    assert.deepEqual(pooled.all().map((e) => e.text), ["written elsewhere"])
+
+    // append() refreshes internally, so the next id comes from disk.
+    const mine = await pooled.append({ kind: "note", source: "mcp", text: "second, not a duplicate id" })
+    assert.equal(mine.id, "000002")
+    assert.equal(other.get("000002"), undefined)
+    await other.refresh()
+    assert.equal(other.all().length, 2)
+  })
+})

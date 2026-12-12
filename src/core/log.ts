@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 export type EntryKind =
@@ -66,6 +66,7 @@ export class SessionLog {
   private entries: LogEntry[] = []
   private labels = new Map<string, LabelPatch>()
   private next = 1
+  private stamp = ""
 
   private constructor(readonly dir: string) {}
 
@@ -77,7 +78,26 @@ export class SessionLog {
     return log
   }
 
+  private async stampOf(): Promise<string> {
+    const parts: string[] = []
+    for (const name of [this.path(), join(this.dir, "labels.jsonl")]) {
+      try {
+        const s = await stat(name)
+        parts.push(`${s.size}:${s.mtimeMs}`)
+      } catch {
+        parts.push("-")
+      }
+    }
+    return parts.join("|")
+  }
+
   private async load(): Promise<void> {
+    // Stamp before reading: a write landing mid-read then mismatches on the
+    // next refresh and forces one more reload, instead of being missed.
+    this.stamp = await this.stampOf()
+    this.entries = []
+    this.labels = new Map()
+    this.next = 1
     for (const line of await readLines(this.path())) {
       const entry = JSON.parse(line) as LogEntry
       this.entries.push(entry)
@@ -87,6 +107,16 @@ export class SessionLog {
       const patch = JSON.parse(line) as LabelPatch
       this.applyLabel(patch)
     }
+  }
+
+  /**
+   * Reload from disk if another process wrote since we loaded - the other
+   * agent's pooled MCP server, or the CLI. The file is the truth and memory
+   * is a cache; without this a long-lived server answers recall() from the
+   * log as it was at startup, and two writers mint colliding entry ids.
+   */
+  async refresh(): Promise<void> {
+    if ((await this.stampOf()) !== this.stamp) await this.load()
   }
 
   path(): string {
@@ -102,6 +132,7 @@ export class SessionLog {
   }
 
   async append(input: AppendInput): Promise<LogEntry> {
+    await this.refresh()
     const entry: LogEntry = {
       id: pad(this.next),
       ts: input.ts ?? new Date().toISOString(),
@@ -112,15 +143,18 @@ export class SessionLog {
       ...(input.blob ? { blob: input.blob } : {}),
       ...(input.tokens_est !== undefined ? { tokens_est: input.tokens_est } : {}),
     }
+    await appendFile(this.path(), `${JSON.stringify(entry)}\n`, "utf8")
     this.entries.push(entry)
     this.next += 1
-    await appendFile(this.path(), `${JSON.stringify(entry)}\n`, "utf8")
+    this.stamp = await this.stampOf()
     return entry
   }
 
   async label(patch: LabelPatch): Promise<void> {
+    await this.refresh()
     this.applyLabel(patch)
     await appendFile(join(this.dir, "labels.jsonl"), `${JSON.stringify(patch)}\n`, "utf8")
+    this.stamp = await this.stampOf()
   }
 
   private applyLabel(patch: LabelPatch): void {
