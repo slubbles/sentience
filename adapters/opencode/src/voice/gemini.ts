@@ -17,6 +17,7 @@
 
 import type { CallActivity, CallPhase, InlineTool, PhonicEvent, ToolCall } from "./protocol"
 import { DEFAULT_TOOL_TIMEOUT_MS, MAX_TOOL_TIMEOUT_MS, MIN_TOOL_TIMEOUT_MS } from "./protocol"
+import type { SentienceBridge } from "./sentience"
 
 export interface GeminiStartOptions {
   /** Short-lived token minted by the server half; never the API key. */
@@ -26,6 +27,13 @@ export interface GeminiStartOptions {
   model?: string
   systemPrompt?: string
   tools: InlineTool[]
+  /**
+   * Optional Sentience memory bridge (see sentience.ts). When enabled, its
+   * five core voice tools are declared in the setup (replacing same-named
+   * declarations), its dispatcher answers those calls, and finished spoken
+   * turns are appended to the SessionLog. Absent or disabled: no change.
+   */
+  sentience?: SentienceBridge
   /** A prebuilt Gemini voice name, such as "Puck". */
   voice?: string
   /** "minimal" | "low" | "medium" | "high". */
@@ -351,6 +359,16 @@ export function startGemini(options: GeminiStartOptions): GeminiHandle {
     const timeout = isWireTool(tool) ? tool.tool_call_output_timeout_ms : tool.timeoutMs
     toolInfo.set(name, { timeoutMs: clampTimeout(timeout), async: isBackgroundTool(tool) })
   }
+  // Sentience tools (when bridged) get their core timeouts too, so a slow
+  // `ask` races the same clock as every other tool in runTool.
+  const sentience = options.sentience?.enabled ? options.sentience : undefined
+  if (sentience) {
+    for (const tool of sentience.inlineTools()) {
+      if (toolName(tool) === "") continue
+      const timeout = isWireTool(tool) ? tool.tool_call_output_timeout_ms : tool.timeoutMs
+      toolInfo.set(toolName(tool), { timeoutMs: clampTimeout(timeout), async: isBackgroundTool(tool) })
+    }
+  }
 
   let socket: WebSocket | null = null
   let phase: CallPhase = "idle"
@@ -515,6 +533,7 @@ export function startGemini(options: GeminiStartOptions): GeminiHandle {
     const text = assistantText.trim()
     assistantText = ""
     if (text.length === 0) return
+    sentience?.logTurn("assistant", text)
     emit({ type: "transcript", transcript: { role: "assistant", text, final: true } })
   }
 
@@ -524,6 +543,7 @@ export function startGemini(options: GeminiStartOptions): GeminiHandle {
     const shown = userShown
     userShown = ""
     if (text.length === 0 || text === shown) return
+    sentience?.logTurn("user", text)
     // Push-to-talk: words that grew after they were shown rewrite that line.
     emit({ type: "transcript", transcript: { role: "user", text, final: true, ...(shown ? { replace: true } : {}) } })
   }
@@ -559,7 +579,13 @@ export function startGemini(options: GeminiStartOptions): GeminiHandle {
     })
     let output: unknown
     try {
-      const result = await Promise.race([Promise.resolve().then(() => handlers.onTool(call)), timeoutPromise])
+      // Sentience tools are answered by the core dispatcher; everything else
+      // keeps going through the window's own tool handler.
+      const run =
+        sentience?.isSentienceTool(call.name) === true
+          ? () => sentience.onTool(call)
+          : () => handlers.onTool(call)
+      const result = await Promise.race([Promise.resolve().then(run), timeoutPromise])
       if (result === TIMEOUT) {
         output = TOOL_TIMEOUT_OUTPUT
         log("tool timed out:", call.name, "after", info.timeoutMs, "ms")
@@ -1088,6 +1114,17 @@ export function startGemini(options: GeminiStartOptions): GeminiHandle {
       // back when rejoining so the conversation continues instead of starting over.
       setup.sessionResumption = resumeHandle ? { handle: resumeHandle } : {}
       const declarations = tools.map((tool) => toDeclaration(tool, allowBlocking))
+      if (sentience) {
+        // The five core voice tools join the setup in Gemini's dialect. A
+        // same-named adapter declaration (its own `look`) is replaced, so
+        // the socket never carries two declarations for one function.
+        const byName = new Map<string, Record<string, unknown>>(declarations.map((d) => [String(d.name), d]))
+        for (const declaration of sentience.geminiDeclarations(allowBlocking)) {
+          byName.set(declaration.name, declaration as unknown as Record<string, unknown>)
+        }
+        declarations.length = 0
+        declarations.push(...byName.values())
+      }
       const toolBlock: Record<string, unknown>[] = []
       if (declarations.length > 0) toolBlock.push({ functionDeclarations: declarations })
       // Google Search grounding is a built-in tool, declared beside ours.

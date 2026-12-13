@@ -44,6 +44,7 @@ import { GROK_COST_PER_MINUTE, GROK_PERSONA, grokEndSummary, grokGreeting } from
 import { createCaptionPacer, type CaptionPacer } from "./grok-captions"
 import { addToCarry, jobFinishedLine, loadCarry, saveCarry, type CarriedJob } from "./grok-carry"
 import { PHONIC_OUT_OF_CREDIT_MESSAGE, PHONIC_PERSONA, isPhonicOutOfCredit, phonicCarryStorage, phonicGreetingOption, phonicJobLine, spaceSentences } from "./phonic-tuning"
+import type { SentienceBridge } from "../voice/sentience"
 
 /**
  * What a minute of a call costs, in US dollars. Phonic bills a flat rate;
@@ -57,6 +58,25 @@ export const GEMINI_COST_PER_MINUTE = 0.012
 export function costPerMinute(engine: string | undefined): number {
   if (engine === "grok") return GROK_COST_PER_MINUTE
   return engine === "gemini" ? GEMINI_COST_PER_MINUTE : PHONIC_COST_PER_MINUTE
+}
+
+/**
+ * The Sentience memory bridge, opened once per window. Loaded lazily (like
+ * the other engines) and never allowed to break a call: any failure leaves
+ * the Gemini engine with no bridge, which is exactly how it ran before.
+ */
+let sentienceBridgePromise: Promise<SentienceBridge> | undefined
+async function loadSentienceBridge(): Promise<SentienceBridge | undefined> {
+  try {
+    sentienceBridgePromise ??= (async () => {
+      const sentience = await import("../voice/sentience")
+      return sentience.createSentienceBridgeFromEnv()
+    })()
+    const bridge = await sentienceBridgePromise
+    return bridge.enabled ? bridge : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -3262,10 +3282,12 @@ export function createVoiceStore(deps: VoiceDeps): VoiceStore {
           clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
         })
         const geminiPtt = geminiPushToTalk(settings?.geminiTurnTaking)
+        const sentienceBridge = await loadSentienceBridge()
         call = gemini.startGemini({
           token: geminiToken.token,
           refreshToken: async () => (await rpc.geminiToken({})).token,
           ...(resumableHandle ? { resumeHandle: resumableHandle } : {}),
+          ...(sentienceBridge ? { sentience: sentienceBridge } : {}),
           systemPrompt,
           tools: inlineTools(),
           voice: settings?.geminiVoice,
