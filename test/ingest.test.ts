@@ -102,7 +102,14 @@ test("dir ingest imports normal files and strictly skips secrets, binaries and j
 
   const outside = join(base, "outside.txt")
   await writeFile(outside, "TOPSECRET_ESCAPING_SYMLINK\n")
-  await symlink(outside, join(dir, "escaping-link.txt"))
+  try {
+    await symlink(outside, join(dir, "escaping-link.txt"))
+  } catch (error) {
+    // Windows without admin rights or Developer Mode cannot create symlinks.
+    // Everywhere else (and when elevated) the symlink is still created and checked.
+    const code = (error as NodeJS.ErrnoException).code
+    if (!(process.platform === "win32" && (code === "EPERM" || code === "EACCES"))) throw error
+  }
 
   const log = await SessionLog.open(logRoot, "dir-test")
   const result = await ingestDir(log, dir)
