@@ -21,6 +21,11 @@
  * (tools/gemini-live/engines). The Node-only `SessionLog` is loaded lazily
  * by `createSentienceBridgeFromEnv`, so importing this module in the GUI
  * bundle cannot pull in `node:fs`.
+ *
+ * Outside this repo the relative core imports above do not resolve, so
+ * `createSentienceBridgeFromEnv` also honours `SENTIENCE_CORE_PATH` (a
+ * Sentience checkout or its `dist` folder) and loads the same core modules
+ * from there. Any load failure there resolves to the disabled bridge.
  */
 
 import { createVoiceEngine, type VoiceEngine } from "../../../../src/voice/engines.js"
@@ -106,11 +111,46 @@ function disabledResult(): VoiceToolResult {
 }
 
 /**
+ * The core pieces the bridge needs. Inside this repo they are the static
+ * imports above; with `SENTIENCE_CORE_PATH` set they are the same modules
+ * loaded from that checkout/`dist` instead (see `loadSentienceCore`).
+ */
+interface SentienceCore {
+  tools: readonly VoiceToolDeclaration[]
+  createEngine: (deps: VoiceDeps) => VoiceEngine
+  toFunctionResponseMessage: typeof toFunctionResponseMessage
+  toolCallsFromMessage: typeof toolCallsFromMessage
+}
+
+const STATIC_CORE: SentienceCore = {
+  tools: VOICE_TOOLS,
+  createEngine: createVoiceEngine,
+  toFunctionResponseMessage,
+  toolCallsFromMessage,
+}
+
+function inlineToolsFor(tools: readonly VoiceToolDeclaration[]): InlineTool[] {
+  return tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
+    timeoutMs: TOOL_TIMEOUT_MS[tool.name] ?? 30_000,
+  }))
+}
+
+/**
  * Build a bridge around already-opened core dependencies. Pass `null` (or
  * omit) for the disabled bridge used when Sentience is not configured.
  */
 export function createSentienceBridge(deps: VoiceDeps | null = null): SentienceBridge {
-  const engine: VoiceEngine | null = deps ? createVoiceEngine(deps) : null
+  return buildBridge(deps, STATIC_CORE)
+}
+
+function buildBridge(deps: VoiceDeps | null, core: SentienceCore): SentienceBridge {
+  const engine: VoiceEngine | null = deps ? core.createEngine(deps) : null
+  const toolNames = core.tools.map((tool) => tool.name)
+  const toolSet = new Set(toolNames)
+  const isCoreTool = (name: string): boolean => toolSet.has(name)
   const pending = new Set<Promise<void>>()
 
   function trackAppend(text: string, kind: "user" | "assistant"): void {
@@ -135,13 +175,13 @@ export function createSentienceBridge(deps: VoiceDeps | null = null): SentienceB
     declarations: () => (engine ? engine.declarations() : []),
     geminiDeclarations: (allowBlocking = true) => (engine ? engine.geminiDeclarations(allowBlocking) : []),
     geminiToolBlock: (allowBlocking = true) => (engine ? engine.geminiToolBlock(allowBlocking) : []),
-    inlineTools: () => (engine ? sentienceInlineTools() : []),
-    isSentienceTool,
+    inlineTools: () => (engine ? inlineToolsFor(core.tools) : []),
+    isSentienceTool: isCoreTool,
 
     async onTool(call: ToolCall): Promise<unknown> {
       if (!engine) return disabledResult().output
-      if (!isSentienceTool(call.name)) {
-        return { error: `unknown Sentience tool "${call.name}" (known: ${SENTIENCE_TOOL_NAMES.join(", ")})` }
+      if (!isCoreTool(call.name)) {
+        return { error: `unknown Sentience tool "${call.name}" (known: ${toolNames.join(", ")})` }
       }
       const result = await engine.dispatch({ id: call.id, name: call.name, args: call.parameters ?? {} })
       // A `look` image stays in the log as a blob; the spoken loop gets the
@@ -150,10 +190,10 @@ export function createSentienceBridge(deps: VoiceDeps | null = null): SentienceB
     },
 
     async handleGeminiMessage(message: GeminiToolCallMessage, send: (message: unknown) => void): Promise<void> {
-      for (const call of toolCallsFromMessage(message)) {
-        if (!isSentienceTool(call.name)) continue
+      for (const call of core.toolCallsFromMessage(message)) {
+        if (!isCoreTool(call.name)) continue
         const result = engine ? await engine.dispatch(call) : disabledResult()
-        send(toFunctionResponseMessage(call, result))
+        send(core.toFunctionResponseMessage(call, result))
       }
     },
 
@@ -167,10 +207,72 @@ export function createSentienceBridge(deps: VoiceDeps | null = null): SentienceB
   }
 }
 
+interface PathHelpers {
+  join: (...parts: string[]) => string
+  basename: (path: string) => string
+  resolve: (path: string) => string
+  pathToFileURL: (path: string) => URL
+}
+
+interface LoadedSentienceCore {
+  core: SentienceCore
+  openLog: (root: string, sessionId: string) => Promise<VoiceDeps["log"]>
+}
+
+/**
+ * Load the core modules from a checkout or a `dist` folder. A `dist` path
+ * is used as-is; anything else is tried as `<path>/dist`, then `<path>/src`,
+ * then `<path>` itself (so a `src` folder also works). Built `.js` modules
+ * are preferred, with `.ts` as a fallback for running under a TS loader.
+ * Returns `null` when no candidate loads, so the caller can stay disabled.
+ */
+async function loadSentienceCore(corePath: string, path: PathHelpers): Promise<LoadedSentienceCore | null> {
+  const bases =
+    path.basename(corePath) === "dist"
+      ? [corePath]
+      : [path.join(corePath, "dist"), path.join(corePath, "src"), corePath]
+  for (const base of bases) {
+    for (const ext of ["js", "ts"]) {
+      try {
+        const spec = (rel: string) => path.pathToFileURL(path.join(base, rel)).href
+        const [engines, geminiLive, tools, logModule] = await Promise.all([
+          import(spec(`voice/engines.${ext}`)),
+          import(spec(`voice/gemini-live.${ext}`)),
+          import(spec(`voice/tools.${ext}`)),
+          import(spec(`core/log.${ext}`)),
+        ])
+        if (
+          typeof engines.createVoiceEngine !== "function" ||
+          !Array.isArray(tools.VOICE_TOOLS) ||
+          typeof geminiLive.toolCallsFromMessage !== "function" ||
+          typeof geminiLive.toFunctionResponseMessage !== "function" ||
+          typeof logModule.SessionLog?.open !== "function"
+        ) {
+          continue
+        }
+        return {
+          core: {
+            tools: tools.VOICE_TOOLS,
+            createEngine: engines.createVoiceEngine,
+            toFunctionResponseMessage: geminiLive.toFunctionResponseMessage,
+            toolCallsFromMessage: geminiLive.toolCallsFromMessage,
+          },
+          openLog: (root, sessionId) => logModule.SessionLog.open(root, sessionId),
+        }
+      } catch {
+        // Try the next candidate; a miss here must never break the turn.
+      }
+    }
+  }
+  return null
+}
+
 /**
  * Open the SessionLog the way the core does (SENTIENCE_HOME, else
  * ~/.sentience; SENTIENCE_SESSION, else "default" - empty means unset) and
- * build an enabled bridge. Any failure - no filesystem, a bad path, no
+ * build an enabled bridge. When SENTIENCE_CORE_PATH is set (empty means
+ * unset), the core is loaded from that checkout or `dist` folder instead of
+ * the in-repo relative imports. Any failure - no filesystem, a bad path, no
  * core - resolves to the disabled bridge instead of rejecting, so the
  * plugin keeps running without Sentience.
  */
@@ -178,13 +280,27 @@ export async function createSentienceBridgeFromEnv(
   env: NodeJS.ProcessEnv = typeof process !== "undefined" ? process.env : {},
 ): Promise<SentienceBridge> {
   try {
-    const [{ SessionLog }, { homedir }, { join }] = await Promise.all([
-      import("../../../../src/core/log.js"),
+    const [{ homedir }, pathModule, urlModule] = await Promise.all([
       import("node:os"),
       import("node:path"),
+      import("node:url"),
     ])
+    const { join } = pathModule
     const root = env.SENTIENCE_HOME?.trim() || join(homedir(), ".sentience")
     const sessionId = env.SENTIENCE_SESSION?.trim() || "default"
+    const corePath = env.SENTIENCE_CORE_PATH?.trim()
+    if (corePath) {
+      const loaded = await loadSentienceCore(pathModule.resolve(corePath), {
+        join: pathModule.join,
+        basename: pathModule.basename,
+        resolve: pathModule.resolve,
+        pathToFileURL: urlModule.pathToFileURL,
+      })
+      if (!loaded) return createSentienceBridge(null)
+      const log = await loaded.openLog(root, sessionId)
+      return buildBridge({ log }, loaded.core)
+    }
+    const { SessionLog } = await import("../../../../src/core/log.js")
     const log = await SessionLog.open(root, sessionId)
     return createSentienceBridge({ log })
   } catch {

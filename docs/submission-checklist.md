@@ -17,6 +17,9 @@ node dist/cli.js demo --seed   # must end with no BLOCKER lines
 
 - `"browserControl": "always"` in `~/.sentience/settings.json` before the
   YouTube beat (the preflight BLOCKER tells you exactly this).
+- The OpenCode voice plugin logs spoken turns to the Sentience session log
+  automatically and routes `note`, `ask`, `open_url`, `act` and `look`
+  through the core, so record with that plugin wired in.
 - Upload/cut to ~2 minutes. Demo link: `[DEMO VIDEO LINK]`
 
 ## 2. Post on X (milestone 17)

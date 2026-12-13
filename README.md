@@ -35,7 +35,7 @@ Three loops, deliberately separated:
                               Hermes / OpenCode session
 ```
 
-- **Fast loop:** the agent's own voice engine (Gemini Live in OpenCode, Hermes' configured voice in Hermes). This repo's core ships the tool declarations and dispatcher; each agent keeps its own socket/audio loop.
+- **Fast loop:** the agent's own voice engine (Gemini Live in OpenCode, Hermes' configured voice in Hermes). Spoken turns in the OpenCode plugin are logged to the Sentience session log automatically, and its voice tools (`note`, `ask`, `open_url`, `act`, `look`) go through the Sentience core. This repo's core ships the tool declarations and dispatcher; each agent keeps its own socket/audio loop.
 - **Deep loop:** Savant, only when the question needs history - the whole log, one request.
 - **Action loop:** browser/desktop hands, or a delegated work order to the attached agent session.
 
@@ -109,7 +109,13 @@ under `mcp.servers`:
 The OpenCode voice plugin this project grew from lives in
 [`adapters/opencode/`](adapters/opencode/) (Gemini Live default, Phonic/Grok
 optional behind the same engine seam); Hermes wiring notes are in
-[`adapters/hermes/README.md`](adapters/hermes/README.md). The live plugin
+[`adapters/hermes/README.md`](adapters/hermes/README.md). Spoken turns in
+that plugin are now logged to the Sentience session log automatically, and
+the voice tools `note`, `ask`, `open_url`, `act` and `look` go through the
+Sentience core. If the adapter is copied outside this repo, set
+`SENTIENCE_CORE_PATH` to a Sentience checkout or its `dist` folder so the
+bridge can load the core from there; without a loadable core the bridge
+stays disabled and the plugin runs as before. The live plugin
 install in `~/.config/opencode/plugins/phonic-voice` is never modified - the
 repo copy is the one that changes.
 

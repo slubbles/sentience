@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { fileURLToPath } from "node:url"
 import { SessionLog } from "../src/core/log.js"
 import type { RecallResult } from "../src/core/recall.js"
 import { VOICE_TOOLS, type VoiceBrowser, type VoiceDesktop } from "../src/voice/tools.js"
@@ -263,5 +264,139 @@ test("the env factory opens SENTIENCE_HOME, and fails safe on a bad path", async
     await broken.flush()
   } finally {
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("SENTIENCE_CORE_PATH loads the core from a checkout", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sentience-bridge-core-path-"))
+  try {
+    const repoRoot = fileURLToPath(new URL("..", import.meta.url))
+    const bridge = await createSentienceBridgeFromEnv({
+      SENTIENCE_CORE_PATH: repoRoot,
+      SENTIENCE_HOME: home,
+      SENTIENCE_SESSION: "core-path-test",
+    })
+    assert.equal(bridge.enabled, true)
+    assert.deepEqual(
+      bridge.declarations().map((tool) => tool.name),
+      VOICE_TOOLS.map((tool) => tool.name),
+    )
+    bridge.logTurn("user", "loaded via SENTIENCE_CORE_PATH")
+    await bridge.flush()
+    const reopened = await SessionLog.open(home, "core-path-test")
+    assert.ok(reopened.all().some((e) => e.kind === "user" && e.text === "loaded via SENTIENCE_CORE_PATH"))
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("SENTIENCE_CORE_PATH pointing at a dist folder loads that core", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sentience-bridge-fake-dist-"))
+  const holder = globalThis as { __fakeCoreLog?: { root: string; sessionId: string; entries: unknown[] } }
+  try {
+    const dist = join(root, "dist")
+    await mkdir(join(dist, "voice"), { recursive: true })
+    await mkdir(join(dist, "core"), { recursive: true })
+    await writeFile(
+      join(dist, "voice", "tools.js"),
+      'export const VOICE_TOOLS = [{ name: "fake_note", description: "fake", parameters: { type: "object", properties: {} } }]\n',
+    )
+    await writeFile(
+      join(dist, "voice", "engines.js"),
+      [
+        'import { VOICE_TOOLS } from "./tools.js"',
+        "export function createVoiceEngine() {",
+        "  return {",
+        '    id: "fake",',
+        "    declarations: () => VOICE_TOOLS,",
+        "    geminiDeclarations: () => VOICE_TOOLS.map((tool) => ({ name: tool.name })),",
+        "    geminiToolBlock: () => [{}],",
+        "    dispatch: async (call) => ({ output: { text: `fake:${call.name}` } }),",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    )
+    await writeFile(
+      join(dist, "voice", "gemini-live.js"),
+      [
+        "export function toolCallsFromMessage(message) {",
+        "  return (message.toolCall.functionCalls ?? []).map((call) => ({ id: call.id, name: call.name, args: call.args ?? {} }))",
+        "}",
+        "export function toFunctionResponseMessage(call, result) {",
+        "  return { toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: result.output }] } }",
+        "}",
+        "",
+      ].join("\n"),
+    )
+    await writeFile(
+      join(dist, "core", "log.js"),
+      [
+        "export class SessionLog {",
+        "  static async open(root, sessionId) {",
+        "    const entries = []",
+        "    globalThis.__fakeCoreLog = { root, sessionId, entries }",
+        "    return { append: async (entry) => { entries.push(entry) } }",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    )
+
+    const bridge = await createSentienceBridgeFromEnv({
+      SENTIENCE_CORE_PATH: dist,
+      SENTIENCE_HOME: join(root, "home"),
+      SENTIENCE_SESSION: "fake-test",
+    })
+    assert.equal(bridge.enabled, true)
+    assert.deepEqual(
+      bridge.declarations().map((tool) => tool.name),
+      ["fake_note"],
+    )
+    assert.deepEqual(
+      bridge.inlineTools().map((tool) => (tool as { name: string }).name),
+      ["fake_note"],
+    )
+    const output = (await bridge.onTool({ id: "c1", name: "fake_note", parameters: {} })) as { text?: string }
+    assert.equal(output.text, "fake:fake_note")
+    bridge.logTurn("user", "hello from the fake core")
+    await bridge.flush()
+    assert.equal(holder.__fakeCoreLog?.sessionId, "fake-test")
+    assert.ok(
+      (holder.__fakeCoreLog?.entries as { text?: string }[] | undefined)?.some(
+        (entry) => entry.text === "hello from the fake core",
+      ),
+    )
+  } finally {
+    delete holder.__fakeCoreLog
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("a SENTIENCE_CORE_PATH that cannot be loaded stays disabled and harmless", async () => {
+  const bridge = await createSentienceBridgeFromEnv({
+    SENTIENCE_CORE_PATH: join(tmpdir(), "sentience-no-such-core-checkout"),
+    SENTIENCE_HOME: join(tmpdir(), "sentience-no-such-core-home"),
+    SENTIENCE_SESSION: "nowhere",
+  })
+  assert.equal(bridge.enabled, false)
+  assert.deepEqual(bridge.inlineTools(), [])
+  assert.doesNotThrow(() => bridge.logTurn("user", "ignored"))
+  await bridge.flush()
+  const output = (await bridge.onTool({ id: "c1", name: "note", parameters: { text: "x" } })) as { error?: string }
+  assert.match(String(output.error), /not available/)
+
+  // An empty SENTIENCE_CORE_PATH means unset: the in-repo core still loads.
+  const home = await mkdtemp(join(tmpdir(), "sentience-bridge-empty-core-path-"))
+  try {
+    const inRepo = await createSentienceBridgeFromEnv({
+      SENTIENCE_CORE_PATH: "  ",
+      SENTIENCE_HOME: home,
+      SENTIENCE_SESSION: "empty-core-path-test",
+    })
+    assert.equal(inRepo.enabled, true)
+    await inRepo.flush()
+  } finally {
+    await rm(home, { recursive: true, force: true })
   }
 })

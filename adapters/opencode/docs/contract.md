@@ -1,4 +1,4 @@
-# Phonic Voice — build contract
+# Phonic Voice - build contract
 
 Everything below is the agreed interface between modules. Do not change a signature
 without updating this file and telling the integrator.
@@ -133,7 +133,7 @@ whitespace, and truncates on a word boundary.
 Server plugin `Plugin.define({ id: "phonic-voice", setup(ctx) })` with RPC:
 
 ```ts
-// rpc.ts — server RPC, NOT the GUI Contract. Real API (verified in @opencode/plugin 2.4.3):
+// rpc.ts - server RPC, NOT the GUI Contract. Real API (verified in @opencode/plugin 2.4.3):
 // import { Rpc } from "@opencode/plugin"
 // export const Phonic = Rpc.define({ methods: { token: { input: ..., output: ... } } })
 // Server: ctx.rpc.register(Phonic, handlers)

@@ -3,6 +3,11 @@
 Everything except the recording itself is scripted. The full voiced demo
 still needs a human at a microphone - this runbook makes that one take.
 
+Spoken turns in the OpenCode voice plugin are logged to the Sentience
+session log automatically, and the voice tools `note`, `ask`, `open_url`,
+`act` and `look` go through the Sentience core, so the take exercises the
+wired bridge, not a separate plugin.
+
 ## Preflight (no API spend)
 
 ```bash
