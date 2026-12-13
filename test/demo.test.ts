@@ -6,6 +6,7 @@ import { test } from "node:test"
 import { SessionLog } from "../src/core/log.js"
 import { checkDemoReadiness, formatDemoScript, seedDemoSession } from "../src/core/demo.js"
 import { REHEARSAL_DECISION } from "../src/core/rehearsal.js"
+import { renderLog } from "../src/core/render.js"
 
 const ready = {
   apiKey: "test-key",
@@ -56,6 +57,54 @@ test("seedDemoSession plants the minute-2 decision in a fresh session", async ()
     assert.ok(seed.entries >= 60, `entries: ${seed.entries}`)
     assert.equal(log.get(seed.decisionId)?.text, REHEARSAL_DECISION)
     await assert.rejects(seedDemoSession(log), /already has entries/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("large seed lands in the token target range and keeps the retry decision verbatim in the render", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sentience-demo-large-"))
+  try {
+    const log = await SessionLog.open(root, "demo")
+    const target = 50_000
+    const seed = await seedDemoSession(log, { tokens: target })
+    assert.ok(seed.entries > 60, `entries: ${seed.entries}`)
+    assert.ok(
+      seed.renderedTokens >= target * 0.9 && seed.renderedTokens <= target * 1.1,
+      `rendered tokens ${seed.renderedTokens} outside 10% of ${target}`,
+    )
+    assert.equal(seed.promptTokens, seed.renderedTokens)
+    assert.equal(log.get(seed.decisionId)?.text, REHEARSAL_DECISION)
+    const rendered = renderLog(log.all())
+    assert.equal(rendered.tokens, seed.renderedTokens)
+    assert.ok(rendered.text.includes(REHEARSAL_DECISION), "rendered log lost the minute-2 decision")
+    assert.ok(rendered.included.includes(seed.decisionId))
+    // Buried extra decisions are present too, not one repeated block.
+    const decisions = log.all().filter((e) => e.kind === "decision")
+    assert.ok(decisions.length >= 4, `decision entries: ${decisions.length}`)
+    const texts = new Set(log.all().map((e) => e.text))
+    assert.ok(texts.size > seed.entries * 0.9, "entries look like one repeated block")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("large seed scales to 500000 tokens and still renders the retry decision", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sentience-demo-500k-"))
+  try {
+    const log = await SessionLog.open(root, "demo")
+    const target = 500_000
+    const started = Date.now()
+    const seed = await seedDemoSession(log, { tokens: target })
+    const elapsedMs = Date.now() - started
+    assert.ok(
+      seed.renderedTokens >= target * 0.9 && seed.renderedTokens <= target * 1.1,
+      `rendered tokens ${seed.renderedTokens} outside 10% of ${target}`,
+    )
+    assert.ok(elapsedMs < 30_000, `500k seed took ${elapsedMs}ms`)
+    const rendered = renderLog(log.all())
+    assert.ok(rendered.text.includes(REHEARSAL_DECISION))
+    assert.equal(log.get(seed.decisionId)?.text, REHEARSAL_DECISION)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

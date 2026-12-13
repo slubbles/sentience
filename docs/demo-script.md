@@ -13,6 +13,7 @@ wired bridge, not a separate plugin.
 ```bash
 npm run build
 node dist/cli.js demo --seed   # plants the 30-min session, prints the script, checks readiness
+node dist/cli.js demo --seed --large   # plants a 500000 token session instead, for a high context demo
 node dist/cli.js doctor        # key set, log path, API reachable
 node dist/cli.js rehearse      # offline: minute-2 decision survives in the rendered log
 ```

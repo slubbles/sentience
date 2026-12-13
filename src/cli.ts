@@ -32,7 +32,7 @@ usage:
   sentience log                  append NDJSON/plain lines from stdin to the log
   sentience curate               label unlabelled entries (Snap, rule fallback)
   sentience rehearse [--live]    seeded 30-minute rehearsal; --live spends one Savant call
-  sentience demo [--seed]        two-minute demo script + recording preflight; --seed plants the demo session
+  sentience demo [--seed [--large | --tokens <N>]]   two-minute demo script + recording preflight; --seed plants the demo session, --large seeds 500000 tokens
   sentience init                 print how to plug it into Hermes and OpenCode
   sentience doctor               check the key, the log and the API
 
@@ -177,15 +177,33 @@ async function main(): Promise<void> {
     // Milestones 14-15 prep: print the timed script and check everything a
     // recording needs BEFORE the camera rolls. --seed plants the rehearsal
     // log in the demo session so the memory beat answers for real.
-    const { checkDemoReadiness, formatDemoScript, seedDemoSession, DEMO_QUESTION } = await import("./core/demo.js")
+    const { checkDemoReadiness, formatDemoScript, seedDemoSession, DEMO_QUESTION, LARGE_DEMO_TOKENS } = await import("./core/demo.js")
     const { loadSettings, settingsPath } = await import("./hands/permissions.js")
     const sessionIdValue = sessionId("demo")
     const logFor = () => SessionLog.open(defaultRoot(), sessionIdValue)
-    if (args.includes("--seed")) {
+    // --large is shorthand for --tokens 500000; --tokens may be "--tokens N" or "--tokens=N".
+    let tokenTarget: number | undefined
+    if (args.includes("--large")) tokenTarget = LARGE_DEMO_TOKENS
+    const tokensAt = args.findIndex((a) => a === "--tokens" || a.startsWith("--tokens="))
+    if (tokensAt >= 0) {
+      const raw = args[tokensAt].startsWith("--tokens=") ? args[tokensAt].slice("--tokens=".length) : args[tokensAt + 1]
+      const parsed = Number(raw)
+      if (!raw || !Number.isInteger(parsed) || parsed <= 0) {
+        throw new Error("usage: sentience demo --seed --tokens <positive integer>")
+      }
+      tokenTarget = parsed
+    }
+    const wantsSeed = args.includes("--seed") || tokenTarget !== undefined
+    if (wantsSeed) {
       const log = await logFor()
       try {
-        const seed = await seedDemoSession(log)
-        console.log(`demo session seeded: ${log.path()} (${seed.entries} entries, ${seed.spanMinutes} minutes, decision ${seed.decisionId})`)
+        const seed = await seedDemoSession(log, tokenTarget === undefined ? {} : { tokens: tokenTarget })
+        console.log(
+          `demo session seeded: ${log.path()} (${seed.entries} entries, ${seed.spanMinutes} minutes, decision ${seed.decisionId}, ${seed.promptTokens} prompt tokens est.)`,
+        )
+        if (tokenTarget !== undefined) {
+          console.log(`large seed: target ${tokenTarget} tokens, rendered ${seed.renderedTokens} tokens est. across ${seed.entries} entries`)
+        }
       } catch (err) {
         console.log(`demo session not seeded: ${(err as Error).message} (delete ${log.dir} to re-seed)`)
       }
