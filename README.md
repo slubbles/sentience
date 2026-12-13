@@ -77,6 +77,30 @@ node dist/cli.js init                # print the Hermes / OpenCode snippets
 (the CLI loads it) or in the environment the agent launches the server with.
 Copy `.env.example` as a starting point; real keys are never committed.
 
+## Ingest real history
+
+Load millions of real tokens (not synthetic filler) into a session log with
+`ingest`. Sources can be combined in one command; entries go through the
+same append-only log as live turns.
+
+```bash
+node dist/cli.js ingest --git . --max-tokens 1000000      # real commit history, oldest first
+node dist/cli.js ingest --git . --max-commits 200        # cap the number of commits
+node dist/cli.js ingest --dir ~/notes                    # text/code/CSV/JSON/YAML files, chunked
+node dist/cli.js ingest --transcripts ~/chat-export.jsonl
+node dist/cli.js ingest --notion                         # needs NOTION_API_KEY or --notion-token
+node dist/cli.js ingest --git . --dir ~/notes --session demo --max-tokens 500000
+```
+
+`--dir` strictly skips `.git`, `node_modules`, `dist`, `build` and similar
+junk dirs, binary files, and secret files (`.env*`, `*.pem`, `*.key`,
+any name containing `secret` or `credential`, `auth.json`), plus symlinks
+escaping the folder. `--max-tokens` stops cleanly once the estimated budget
+is reached, and the summary reports entries added per source, estimated
+tokens added, and the estimated total prompt tokens now in the session.
+`--session` overrides `SENTIENCE_SESSION`; otherwise the default session
+used by the other commands applies.
+
 Logs live in `~/.sentience/sessions/<session-id>/log.jsonl` and settings in
 `~/.sentience/settings.json`. Nothing is written inside this repo, and
 `.sentience/` is gitignored everywhere.

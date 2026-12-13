@@ -30,7 +30,9 @@ usage:
   sentience ask <question>       ask this session's memory, one shot
   sentience note <text>          write one entry to the session log
   sentience log                  append NDJSON/plain lines from stdin to the log
-  sentience curate               label unlabelled entries (Snap, rule fallback)
+  sentience curate [--force]     label entries (Snap via Decisions API, rule fallback)
+  sentience ingest --git <path> [--dir <path>] [--transcripts <path>] [--notion]
+                                 load real history into a session log (see README)
   sentience rehearse [--live]    seeded 30-minute rehearsal; --live spends one Savant call
   sentience demo [--seed [--large | --tokens <N>]]   two-minute demo script + recording preflight; --seed plants the demo session, --large seeds 500000 tokens
   sentience init                 print how to plug it into Hermes and OpenCode
@@ -139,16 +141,86 @@ async function main(): Promise<void> {
   }
   if (cmd === "curate") {
     // Lazy import: the curator (and its model client) only loads when used.
-    const { curate } = await import("./core/curator.js")
+    const { curateBatch, SNAP_MODEL } = await import("./core/curator.js")
+    const force = args.includes("--force")
     const log = await SessionLog.open(defaultRoot(), sessionId("default"))
-    let done = 0
-    for (const entry of log.all()) {
-      if (entry.label) continue
-      const decision = await curate(entry)
-      await log.label({ id: entry.id, label: decision.label, summary: decision.summary, render: decision.render })
-      done += 1
+    await log.refresh()
+    const targets = log.all().filter((entry) => force || !entry.label)
+    const result = await curateBatch([...targets])
+    for (const decision of result.decisions) {
+      await log.label({ id: decision.id, label: decision.label, summary: decision.summary, render: decision.render })
     }
-    console.log(`curated ${done}`)
+    console.log(`Curated ${result.curated} entries: ${result.viaSnap} via Snap (${SNAP_MODEL}), ${result.viaRules} via rules`)
+    const hasKey = Boolean(process.env.SUBQ_API_KEY?.trim())
+    if (!hasKey && result.curated > 0 && result.viaSnap === 0) {
+      console.log("warning: SUBQ_API_KEY is not set, so every entry used rules")
+    }
+    for (const error of result.errors) console.log(`Snap error: ${error}`)
+    if (hasKey && result.curated > 0 && result.viaSnap === 0 && result.errors.length > 0) {
+      console.log("warning: SUBQ_API_KEY is set but every Snap call failed; entries were labelled by rules")
+      process.exitCode = 1
+    }
+    return
+  }
+  if (cmd === "ingest") {
+    const { ingest } = await import("./core/ingest.js")
+    const git: string[] = []
+    const dirs: string[] = []
+    const transcripts: string[] = []
+    let useNotion = false
+    let notionToken: string | undefined
+    let sessionArg: string | undefined
+    let maxTokens: number | undefined
+    let maxCommits: number | undefined
+    const valueOf = (flag: string, inline: string | undefined, i: number): { value: string; next: number } => {
+      if (inline !== undefined) return { value: inline, next: i }
+      const next = args[i + 1]
+      if (!next || next.startsWith("--")) throw new Error(`ingest: ${flag} needs a value`)
+      return { value: next, next: i + 1 }
+    }
+    const parseCount = (flag: string, value: string): number => {
+      const n = Number(value)
+      if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) throw new Error(`ingest: ${flag} needs a positive integer, got "${value}"`)
+      return n
+    }
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i]
+      const eq = arg.indexOf("=")
+      const flag = eq > 0 ? arg.slice(0, eq) : arg
+      const inline = eq > 0 ? arg.slice(eq + 1) : undefined
+      if (flag === "--git") { const r = valueOf(flag, inline, i); git.push(r.value); i = r.next }
+      else if (flag === "--dir") { const r = valueOf(flag, inline, i); dirs.push(r.value); i = r.next }
+      else if (flag === "--transcripts") { const r = valueOf(flag, inline, i); transcripts.push(r.value); i = r.next }
+      else if (flag === "--notion") useNotion = true
+      else if (flag === "--notion-token") { const r = valueOf(flag, inline, i); notionToken = r.value; i = r.next }
+      else if (flag === "--session") { const r = valueOf(flag, inline, i); sessionArg = r.value; i = r.next }
+      else if (flag === "--max-tokens") { const r = valueOf(flag, inline, i); maxTokens = parseCount(flag, r.value); i = r.next }
+      else if (flag === "--max-commits") { const r = valueOf(flag, inline, i); maxCommits = parseCount(flag, r.value); i = r.next }
+      else if (flag === "--help" || flag === "-h") {
+        console.log("usage: sentience ingest (--git <path> | --dir <path> | --transcripts <path> | --notion) [--session <name>] [--max-tokens <N>] [--max-commits <N>] [--notion-token <token>]")
+        return
+      } else throw new Error(`ingest: unknown option "${arg}"`)
+    }
+    if (!git.length && !dirs.length && !transcripts.length && !useNotion) {
+      throw new Error("ingest: give at least one source: --git <path>, --dir <path>, --transcripts <path>, or --notion")
+    }
+    if (useNotion && !notionToken && !process.env.NOTION_API_KEY?.trim()) {
+      throw new Error("ingest: NOTION_API_KEY is not set: pass --notion-token <token> or set NOTION_API_KEY in the environment")
+    }
+    const log = await SessionLog.open(defaultRoot(), sessionArg?.trim() || sessionId("default"))
+    const result = await ingest(log, {
+      git, dirs, transcripts, notion: useNotion,
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(maxCommits !== undefined ? { maxCommits } : {}),
+      ...(notionToken !== undefined ? { notionToken } : {}),
+    })
+    const parts = Object.entries(result.bySource).map(([name, s]) => `${name}: ${s.entries} entries, ${s.tokens} tokens est`)
+    console.log(`Ingested ${result.entriesAdded} entries${parts.length ? ` (${parts.join(", ")})` : ""}`)
+    console.log(`Estimated tokens added: ${result.tokensAdded}`)
+    console.log(`Estimated total prompt tokens now in session: ${result.totalTokensEst}`)
+    if (result.budgetReached) {
+      console.log(maxTokens !== undefined ? `Token budget reached (--max-tokens ${maxTokens}); stopped cleanly` : "Token budget reached; stopped cleanly")
+    }
     return
   }
   if (cmd === "rehearse") {
