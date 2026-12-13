@@ -266,6 +266,12 @@ export interface PhonicApi {
   }): Promise<{ ok: boolean }>
   /** Button presses from the external card: mute, end, or hide. */
   widgetCommand(input: {}): Promise<{ command?: string }>
+  /**
+   * The Sentience memory bridge, run on the server so the window bundle needs
+   * no Node modules. Actions: info, tool, log, flush, gemini; payload and
+   * answer are JSON text.
+   */
+  sentience(input: { action: string; payload?: string }): Promise<{ json: string }>
 }
 
 /**
@@ -360,6 +366,19 @@ const CallStateInput = Schema.toStandardSchemaV1(
 const CallStateOutput = Schema.toStandardSchemaV1(
   Schema.Struct({
     text: Schema.String,
+  }),
+)
+
+const SentienceInput = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    action: Schema.String,
+    payload: Schema.optionalKey(Schema.String),
+  }),
+)
+
+const SentienceOutput = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    json: Schema.String,
   }),
 )
 
@@ -797,6 +816,10 @@ export const Phonic = Rpc.define({
     widgetCommand: {
       input: Empty,
       output: WidgetCommandOutput,
+    },
+    sentience: {
+      input: SentienceInput,
+      output: SentienceOutput,
     },
   },
   events: {},

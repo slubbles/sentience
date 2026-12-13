@@ -17,6 +17,7 @@ import {
   type WebResult,
 } from "./rpc.js"
 import { SAMPLE_RATE } from "./voice/protocol.js"
+import { createSentienceHost } from "./voice/sentience-host.js"
 import { slugOf, transcriptRollMarkdown } from "./gui/carryover.js"
 import type { JournalCall } from "./gui/journal.js"
 
@@ -874,7 +875,22 @@ export default Plugin.define({
       return ctx.location.directory
     }
 
+    // Sentience runs here, on the server; the window only talks to it over RPC.
+    const sentienceHost = createSentienceHost()
+
     await ctx.rpc.register(Phonic, {
+      sentience: async (input) => {
+        let payload: unknown
+        if (input.payload) {
+          try {
+            payload = JSON.parse(input.payload)
+          } catch {
+            return { json: JSON.stringify({ error: "The Sentience payload was not valid JSON." }) }
+          }
+        }
+        const answer = await sentienceHost.handle(input.action, payload)
+        return { json: JSON.stringify(answer ?? null) }
+      },
       token: async (input) => {
         const key = await readApiKey()
         return mintToken(key, tokenTTL(input))

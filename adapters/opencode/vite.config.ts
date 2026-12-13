@@ -1,16 +1,10 @@
 import { defineConfig } from "vite"
 import { gui } from "@opencode/plugin/gui/vite"
 
-// The GUI bundle reaches the Sentience core voice tools, which lazily load
-// the Node-only browser hands (playwright-core). Keep playwright-core (and
-// its optional kerberos peer) external: the bundle must not try to resolve
-// or embed them, and the lazy import stays a runtime load that fails
-// politely where Node is unavailable.
+// The GUI bundle must only require the modules OpenCode shares with plugin
+// windows. Sentience core (and the Node-only browser hands) runs on the
+// plugin server and is reached over the sentience RPC, so nothing here needs
+// to stay external.
 export default defineConfig({
   plugins: [gui()],
-  build: {
-    rollupOptions: {
-      external: ["playwright-core", "kerberos"],
-    },
-  },
 })

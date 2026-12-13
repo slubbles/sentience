@@ -45,6 +45,7 @@ import { createCaptionPacer, type CaptionPacer } from "./grok-captions"
 import { addToCarry, jobFinishedLine, loadCarry, saveCarry, type CarriedJob } from "./grok-carry"
 import { PHONIC_OUT_OF_CREDIT_MESSAGE, PHONIC_PERSONA, isPhonicOutOfCredit, phonicCarryStorage, phonicGreetingOption, phonicJobLine, spaceSentences } from "./phonic-tuning"
 import type { SentienceBridge } from "../voice/sentience"
+import type { SentienceRpc } from "../voice/sentience-client"
 
 /**
  * What a minute of a call costs, in US dollars. Phonic bills a flat rate;
@@ -61,20 +62,24 @@ export function costPerMinute(engine: string | undefined): number {
 }
 
 /**
- * The Sentience memory bridge, opened once per window. Loaded lazily (like
- * the other engines) and never allowed to break a call: any failure leaves
- * the Gemini engine with no bridge, which is exactly how it ran before.
+ * The Sentience memory bridge, opened once per window. The core runs on the
+ * plugin server (it needs Node); the window only holds an RPC client, so the
+ * GUI bundle stays free of Node modules. Never allowed to break a call: any
+ * failure leaves the Gemini engine with no bridge, which is exactly how it
+ * ran before.
  */
 let sentienceBridgePromise: Promise<SentienceBridge> | undefined
-async function loadSentienceBridge(): Promise<SentienceBridge | undefined> {
+async function loadSentienceBridge(rpc: SentienceRpc): Promise<SentienceBridge | undefined> {
   try {
     sentienceBridgePromise ??= (async () => {
-      const sentience = await import("../voice/sentience")
-      return sentience.createSentienceBridgeFromEnv()
+      const { createSentienceClient } = await import("../voice/sentience-client")
+      return createSentienceClient(rpc)
     })()
     const bridge = await sentienceBridgePromise
+    if (!bridge.enabled) sentienceBridgePromise = undefined
     return bridge.enabled ? bridge : undefined
   } catch {
+    sentienceBridgePromise = undefined
     return undefined
   }
 }
@@ -3282,7 +3287,7 @@ export function createVoiceStore(deps: VoiceDeps): VoiceStore {
           clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
         })
         const geminiPtt = geminiPushToTalk(settings?.geminiTurnTaking)
-        const sentienceBridge = await loadSentienceBridge()
+        const sentienceBridge = await loadSentienceBridge((input) => rpc.sentience(input))
         call = gemini.startGemini({
           token: geminiToken.token,
           refreshToken: async () => (await rpc.geminiToken({})).token,
